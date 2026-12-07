@@ -37,6 +37,8 @@ module fplp_rgf (input pclk, input presetn, input softreset
     ,output fifo1out_pulse
     ,output [3:0] ext_event
     ,output ext_event_pulse
+    ,output [3:0] map0fifo
+    ,output [3:0] map1fifo
     ,output  ctrl_operate
     ,output  ctrl_softreset
     ,output  ctrl_event_to_rgf
@@ -89,6 +91,8 @@ fplp_rgf_ram rgf (.pclk(pclk),.presetn(presetn),.softreset(softreset),.pwrite(i_
     ,.fifo1out_pulse(fifo1out_pulse)
     ,.ext_event(ext_event)
     ,.ext_event_pulse(ext_event_pulse)
+    ,.map0fifo(map0fifo)
+    ,.map1fifo(map1fifo)
 );
 assign ctrl_operate = control[0];
 assign ctrl_softreset = control[1];
@@ -136,6 +140,8 @@ module fplp_rgf_ram (
     ,output fifo1out_pulse
     ,output reg [3:0] ext_event
     ,output ext_event_pulse
+    ,output reg [3:0] map0fifo
+    ,output reg [3:0] map1fifo
 );
 wire [32-1:0] wdata = pwdata;
 
@@ -170,6 +176,8 @@ assign prdata_wire =
     (mpaddr == 'h60) ? {24'b0,fifo1count} :
     (mpaddr == 'h64) ? {24'b0,fifo1out} :
     (mpaddr == 'h68) ? {28'b0,ext_event} :
+    (mpaddr == 'h6c) ? {28'b0,map0fifo} :
+    (mpaddr == 'h70) ? {28'b0,map1fifo} :
     32'hdeadbeef;
 
 
@@ -201,6 +209,8 @@ always @(posedge pclk or negedge presetn) begin
         fifo0 <= 8'h0;
         fifo1 <= 8'h0;
         ext_event <= 4'h0;
+        map0fifo <= 4'h0;
+        map1fifo <= 4'h0;
     end else if (softreset)  begin
         control <= 3'h0;
         bunched_ios <= 4'h0;
@@ -218,6 +228,8 @@ always @(posedge pclk or negedge presetn) begin
         fifo0 <= 8'h0;
         fifo1 <= 8'h0;
         ext_event <= 4'h0;
+        map0fifo <= 4'h0;
+        map1fifo <= 4'h0;
     end else if (pwrite)  begin
         if (mpaddr == 'h4) control <= (control & ~mask[2:0]) | (wdata[2:0] & mask[2:0]);
         if (mpaddr == 'h10) bunched_ios <= (bunched_ios & ~mask[3:0]) | (wdata[3:0] & mask[3:0]);
@@ -235,6 +247,8 @@ always @(posedge pclk or negedge presetn) begin
         if (mpaddr == 'h50) fifo0 <= (fifo0 & ~mask[7:0]) | (wdata[7:0] & mask[7:0]);
         if (mpaddr == 'h5c) fifo1 <= (fifo1 & ~mask[7:0]) | (wdata[7:0] & mask[7:0]);
         if (mpaddr == 'h68) ext_event <= (ext_event & ~mask[3:0]) | (wdata[3:0] & mask[3:0]);
+        if (mpaddr == 'h6c) map0fifo <= (map0fifo & ~mask[3:0]) | (wdata[3:0] & mask[3:0]);
+        if (mpaddr == 'h70) map1fifo <= (map1fifo & ~mask[3:0]) | (wdata[3:0] & mask[3:0]);
     end
 end
 

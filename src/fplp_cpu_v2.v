@@ -1,27 +1,5 @@
 `default_nettype wire
 `timescale 1ns / 1ps
-// fplp_cpu - pipelined version
-//
-// Pipeline: overlapped FETCH / EXECUTE.
-//   The program memory is synchronous: address presented in cycle N,
-//   cpu_rdata valid in cycle N+1, one byte per cycle. Every cycle in which
-//   an instruction executes, the core already presents the address of the
-//   byte it will need next, so the byte stream never stops.
-//
-//   In S_EXEC:  popcoda = opcode at slot pc
-//               cpu_rdata = byte at slot pc+1 (operand, or next opcode)
-//
-// Throughput (cycles per instruction):
-//   1-byte ALU / stack / io / event ops ...... 1
-//   2-byte ops (load/store/loadi8/events/..) . 2   (= one cycle per byte)
-//   jump/call (2 bytes, taken or not) ........ 2
-//   return, taken skip ....................... 2   (1 refetch bubble)
-//   loadi16 (3 bytes) ........................ 3
-//   apbrd .................................... 4 + pready wait states
-//   sleep N .................................. N + 3 (same as before)
-//
-// Memory bandwidth is 1 byte/cycle, so a multi-byte instruction cannot take
-// fewer cycles than its byte count; only control transfers lose a cycle.
 
 module fplp_cpu (input clk, input rst_n
     ,input stall // shared RAM is owned by another master this cycle
@@ -35,7 +13,6 @@ module fplp_cpu (input clk, input rst_n
     ,output reg        pwrite
     ,output reg [3:0]  pstrb
     ,input         pready
-//    ,input         pslverr
     ,input  [31:0] prdata
 
     ,output reg cmd_vld
@@ -67,7 +44,10 @@ module fplp_cpu (input clk, input rst_n
     ,output reg         cpu_event_vld
 
     ,output read_pins
-    ,input [15:0] io_events
+    ,input [11:0] pins_now
+
+    ,output yield_code
+    ,output reg [3:0]  thread_run
 
 );
 
@@ -84,11 +64,8 @@ reg [7:0]  popcoda;
 reg [7:0]  popcodb;
 reg [15:0] waiting;
 reg [9:0]  timing;
-reg [3:0]  thread_run;
 reg [3:0]  apbst;
 
-reg [3:0] [8:0]  pcstack;
-wire [8:0] pcstack0 = pcstack[0];
 
 wire [15:0] varrdata;
 wire [15:0] opstack0,opstack1,opstack2;
@@ -111,10 +88,10 @@ wire go = ex && !apb_stall && !stall && fetch_valid;          // instruction in 
 // decoder (all *_code outputs are already qualified with 'go')
 // ---------------------------------------------------------------------------
 wire not_opcode;
-wire nop_code, yield_code, load_code, store_code, stori_code, call_code;
+wire nop_code, yield_nopc_code,load_code, store_code, stori_code;
 wire return_code, loadi_code, loadi8_code, loadi16_code, addi_code;
 wire add_code, sub_code, and_code, or_code, land_code, lor_code, select_code;
-wire xor_code, neg_code, not_code, shiftl_code, mask_code;
+wire xor_code, neg_code, not_code, shiftl_code, shiftr_code,mask_code;
 wire global_time_code, thread_timing_code, exchange_code, sleep_code;
 wire apbrd_code, apbwr_code, cpu_now_event_code, cpu_future_event_code;
 wire io_set_pin_code, io_catch_change_code, io_catch_time_stack_code;
@@ -123,26 +100,31 @@ wire io_tri_future_stack_code, io_tri_future_code, io_catch_time_code;
 wire io_force_future_code;
 wire jump_code, jumpzero_code, jumpnotzero_code, jumppos_code, jumpneg_code;
 wire jumpgt_code, jumpeq_code;
-wire skipzero_code, skipnotzero_code, skippos_code, skipneg_code;
-wire skipgt_code, skipeq_code;
-wire pop_code, dup_code, read_pins_code;
+wire skipzero_code, skipnotzero_code ;
+wire dup_code, read_pins_code;
 wire [2:0] imm_field;
 wire addr_field;
 wire [3:0] lit_field, indx_field, thread_field, pin_field;
 wire val_field;
 wire [1:0] skip_field;
 wire second_flag, push1_flag, third_flag, dual_flag, triple_flag, single_flag;
+wire condition_code;
+wire reverse_code;
+wire [2:0] cond_field;
+wire pc_code;
+wire jump_stack_code;
 
 fplpx_decoder fplpx_decoder (.valid(go),.opcode(popcoda)
    ,.not_opcode(not_opcode)
    ,.nop_code(nop_code)
    ,.nop_opcode()
    ,.yield_code(yield_code)
+   ,.yield_nopc_code(yield_nopc_code)
+   ,.condition_code(condition_code)
+   ,.cond_field(cond_field)
    ,.load_code(load_code)
    ,.store_code(store_code)
    ,.stori_code(stori_code)
-   ,.call_code(call_code)
-   ,.return_code(return_code)
    ,.loadi_code(loadi_code)
    ,.loadi8_code(loadi8_code)
    ,.loadi16_code(loadi16_code)
@@ -158,6 +140,7 @@ fplpx_decoder fplpx_decoder (.valid(go),.opcode(popcoda)
    ,.neg_code(neg_code)
    ,.not_code(not_code)
    ,.shiftl_code(shiftl_code)
+   ,.shiftr_code(shiftr_code)
    ,.mask_code(mask_code)
    ,.global_time_code(global_time_code)
    ,.thread_timing_code(thread_timing_code)
@@ -183,11 +166,6 @@ fplpx_decoder fplpx_decoder (.valid(go),.opcode(popcoda)
    ,.jumpeq_code(jumpeq_code)
    ,.skipzero_code(skipzero_code)
    ,.skipnotzero_code(skipnotzero_code)
-   ,.skippos_code(skippos_code)
-   ,.skipneg_code(skipneg_code)
-   ,.skipgt_code(skipgt_code)
-   ,.skipeq_code(skipeq_code)
-   ,.pop_code(pop_code)
    ,.dup_code(dup_code)
    ,.imm_field(imm_field)
    ,.indx_field(indx_field)
@@ -207,6 +185,9 @@ fplpx_decoder fplpx_decoder (.valid(go),.opcode(popcoda)
    ,.io_catch_time_stack_code(io_catch_time_stack_code)
    ,.lit_field(lit_field)
    ,.read_pins_code(read_pins_code)
+   ,.reverse_code(reverse_code)
+   ,.jump_stack_code(jump_stack_code)
+   ,.pc_code(pc_code)
 );
 
 // One outstanding fetch, plus one response buffer. cpu_rd is a request pulse;
@@ -246,6 +227,7 @@ wire [15:0] wdata    = stori_code ? {12'd0,lit_field} : opstack0;
 variables variables (.clk(clk),.rst_n(rst_n)
     ,.addr(full_addr_field),.mwrite(varwrite),.wdata(wdata)
     ,.rdata(varrdata)
+    ,.load_code(load_code)
 );
 
 // ---------------------------------------------------------------------------
@@ -255,13 +237,33 @@ wire third_push = running && (state==S_THIRD) && !stall && fetch_valid;
 wire apb_rd_done = (apbst==4) && pready;
 wire apb_push   = running && (state==S_APBRD) && apb_rd_done;
 
+wire [15:0] condition_result = 
+    (cond_field == 0) ? (opstack0 == opstack1) :
+    (cond_field == 1) ? (opstack0 != opstack1) :
+    (cond_field == 2) ? (opstack0 > opstack1) :
+    (cond_field == 3) ? (opstack0 < opstack1) :
+    (cond_field == 4) ? (opstack0 >= opstack1) :
+    (cond_field == 5) ? (opstack0 <= opstack1) :
+    (cond_field == 6) ? (~opstack0[15]) :
+    (cond_field == 7) ? (opstack0[15]) :
+    0;  
+
+wire [15:0] reverse_opstack0 = {
+     opstack0[0],opstack0[1],opstack0[2],opstack0[3]
+    ,opstack0[4],opstack0[5],opstack0[6],opstack0[7]
+    ,opstack0[8],opstack0[9],opstack0[10],opstack0[11]
+    ,opstack0[12],opstack0[13],opstack0[14],opstack0[15]
+};
+
 wire [15:0] next_opstack0 =
     third_push         ? {fetch_rdata,popcodb} :
+    pc_code            ? (pc+1) :
     apb_push           ? prdata[15:0] :
     add_code           ? (opstack0 + opstack1) :
-    sub_code           ? (opstack0 - opstack1) :
+    sub_code           ? (opstack1 - opstack0) :
     and_code           ? (opstack0 & opstack1) :
     land_code          ? {15'd0,(opstack0 != 0) && (opstack1 != 0)} :
+    condition_code      ? condition_result :
     or_code            ? (opstack0 | opstack1) :
     lor_code           ? {15'd0,(opstack0 != 0) || (opstack1 != 0)} :
     xor_code           ? (opstack0 ^ opstack1) :
@@ -275,25 +277,28 @@ wire [15:0] next_opstack0 =
     loadi8_code        ? {8'd0,fetch_rdata} :
     loadi_code         ? {12'd0,indx_field[3:0]} :
     load_code          ? varrdata :
-    shiftl_code        ? (opstack0 >> indx_field[3:0]) :
+    shiftl_code        ? (opstack0 << indx_field[3:0]) :
+    shiftr_code        ? (opstack0 >> indx_field[3:0]) :
     mask_code          ? (opstack0 & ((16'd1<<indx_field[3:0])-16'd1)) :
-    read_pins_code     ? io_events :
+    reverse_code       ? reverse_opstack0 :
+    read_pins_code     ? pins_now :
     16'd0;
 
 assign push_value = next_opstack0;
 
-assign push1_op = third_push || apb_push
+assign push1_op = third_push || apb_push || pc_code
     || load_code || loadi8_code || loadi_code || read_pins_code
     || dup_code || thread_timing_code || global_time_code;
 
-assign pop1_op = pop_code || store_code || sleep_code
+assign pop1_op = store_code || sleep_code
+    || jump_stack_code
     || apbwr_code || apbrd_code
     || cpu_future_event_code
     || io_catch_time_code;
 
 assign pop2_op = 1'b0;
 assign dual_op = dual_flag;
-assign replace_top_op = addi_code || shiftl_code || mask_code || neg_code || not_code;
+assign replace_top_op = addi_code || shiftr_code || shiftl_code || reverse_code || mask_code || neg_code || not_code;
 
 fplp_stack fplp_stack(.clk(clk),.rst_n(rst_n)
     ,.opstack0(opstack0) ,.opstack1(opstack1),.opstack2(opstack2)
@@ -317,7 +322,7 @@ wire c_pos  = !opstack0[15] && !c_zero;          // signed > 0
 wire c_gt   = (opstack0 > opstack1);              // unsigned, as before
 wire c_eq   = (opstack0 == opstack1);
 
-wire jump_taken = jump_code
+wire jump_taken = jump_code || jump_stack_code
     || (jumpzero_code    &&  c_zero)
     || (jumpnotzero_code && !c_zero)
     || (jumppos_code     &&  c_pos)
@@ -328,10 +333,7 @@ wire jump_taken = jump_code
 wire skip_cond =
        (skipzero_code    &&  c_zero)
     || (skipnotzero_code && !c_zero)
-    || (skippos_code     &&  c_pos)
-    || (skipneg_code     &&  c_neg)
-    || (skipgt_code      &&  c_gt)
-    || (skipeq_code      &&  c_eq);
+    ;
 wire skip_taken = skip_cond && (skip_field != 2'd0);
 
 wire [8:0] pc_p1 = pc + 9'd1;
@@ -340,16 +342,16 @@ wire [8:0] pc_p3 = pc + 9'd3;
 wire [8:0] skip_target = pc_p1 + {7'd0,skip_field};
 
 // instructions that make the byte already in fetch_rdata useless as next opcode
-wire redirect = call_code || jump_taken || return_code || skip_taken
-    || (second_flag && !loadi16_code && !yield_code && !apbrd_code);
+wire redirect = jump_taken || return_code || skip_taken
+    || (second_flag && !loadi16_code && !yield_code && !yield_nopc_code && !apbrd_code);
 
 wire [8:0] redirect_pc =
-    (call_code || jump_taken) ? full_addr_field :
-    return_code               ? pcstack0 :
+    jump_stack_code ? opstack0 :
+    jump_taken ? full_addr_field :
     skip_taken                ? skip_target :
                                 pc_p2;            // end of 2-byte instruction
 
-wire no_fetch = yield_code || sleep_code || apbrd_code;
+wire no_fetch = yield_nopc_code || yield_code || sleep_code || apbrd_code;
 
 // ---------------------------------------------------------------------------
 // instruction fetch port
@@ -393,10 +395,6 @@ always @(posedge clk or negedge rst_n) begin
         waiting <= 0;
         timing <= 0;
         thread_run <= 0;
-        pcstack[0] <= 0;
-        pcstack[1] <= 0;
-        pcstack[2] <= 0;
-        pcstack[3] <= 0;
         cpu_thread <= 0;
         cpu_event_vld <= 0;
         cpu_event_timing <= 0;
@@ -462,18 +460,6 @@ always @(posedge clk or negedge rst_n) begin
 
             S_EXEC: if (go) begin
                 // ---------------- side effects ----------------
-                if (call_code) begin
-                    pcstack[0] <= pc_p2;
-                    pcstack[1] <= pcstack[0];
-                    pcstack[2] <= pcstack[1];
-                    pcstack[3] <= pcstack[2];
-                end
-                if (return_code) begin
-                    pcstack[0] <= pcstack[1];
-                    pcstack[1] <= pcstack[2];
-                    pcstack[2] <= pcstack[3];
-                    pcstack[3] <= 0;
-                end
                 if (io_set_pin_code) cmd_pin <= pin_field;
                 if (io_catch_change_code) begin
                     cmd_vld <= 1; cmd_time <= 0; cmd_catch_change <= 1;
@@ -519,7 +505,10 @@ always @(posedge clk or negedge rst_n) begin
                 end
 
                 // ---------------- sequencing ----------------
-                if (yield_code) begin
+                if (yield_nopc_code) begin
+                    running <= 0;
+                    state <= S_IDLE;
+                end else if (yield_code) begin
                     running <= 0;
                     state <= S_IDLE;
                 end else if (sleep_code) begin
@@ -599,7 +588,7 @@ always @(posedge clk or negedge rst_n) begin
         end
     end
 end
-
+wire [3:0] nop = (nop_code) ? imm_field : 0;
 wire [63:0]  sign_version = 64'he74ac371a8151126 ;
 endmodule
 // FROMFILE e74ac 371a8 :: /Users/iliagreenblat/projects/fplp/verila/src/fplp_cpu_v2.v

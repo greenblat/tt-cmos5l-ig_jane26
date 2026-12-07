@@ -140,6 +140,9 @@ wire [15:0] fifo1count;
 wire [7:0] fifo1out;
 wire fifo1out_pulse;
 
+wire [3:0] map0fifo,map1fifo;
+wire [3:0] fifo0_notempty = (fifo0count==0) ? 0 : map0fifo;
+wire [3:0] fifo1_notempty = (fifo1count==0) ? 0 : map1fifo;
 
 
 wire fifo0_empty,fifo1_empty;
@@ -161,7 +164,7 @@ wire ext_event_vld;
 reg was_psel;
 always @(posedge clk) was_psel <= psel;
 wire psel_pulse = !was_psel && psel;
-wire psel_final = pwrite ? psel_pulse : psel;
+wire psel_final = psel; // pwrite ? psel_pulse : psel;
 wire prog_vld;
 fplp_rgf fplp_rgf (.pclk(clk),.presetn(rst_n)
     ,.pwrite(pwrite),.paddr(paddr[7:0]),.psel(psel_final),.penable(penable)
@@ -209,6 +212,8 @@ fplp_rgf fplp_rgf (.pclk(clk),.presetn(rst_n)
     ,.param1()
     ,.param2()
     ,.param3()
+    ,.map0fifo(map0fifo)
+    ,.map1fifo(map1fifo)
 );
 
 wire [7:0] cpu_rdata;
@@ -263,64 +268,67 @@ cpu_cluster cpu_cluster (
     ,.ext_event_vld(ext_event_vld)
 
     ,.read_pins(read_pins)
-    ,.io_events(io_events)
+    ,.pin_sampled(pin_sampled)
+    ,.fifo0_notempty(fifo0_notempty)
+    ,.fifo1_notempty(fifo1_notempty)
 );
 
 
-        wire ramx_vld;
-        wire [127:0] wideq;
-        ram_subsystem ram_subsystem (
-             .clk(clk),.rst_n(rst_n)
-             ,.drct_access(drct_access)
-             ,.drct_wr(drct_wr)
-             ,.drct_addr(drct_addr[15:0])
-             ,.drct_wdata(drct_wdata)
-             ,.drct_rdata(drct_rdata)
-             ,.drct_ready(drct_ready)
+wire ramx_vld;
+wire [127:0] wideq;
+ram_subsystem ram_subsystem (
+     .clk(clk),.rst_n(rst_n)
+     ,.drct_access(drct_access)
+     ,.drct_wr(drct_wr)
+     ,.drct_addr(drct_addr[15:0])
+     ,.drct_wdata(drct_wdata)
+     ,.drct_rdata(drct_rdata)
+     ,.drct_ready(drct_ready)
 
-             ,.cpu_addr(cpu_addr[15:0])
-             ,.cpu_rd(cpu_rd)
-             ,.cpu_rdata(cpu_rdata)
-             ,.cpu_ready(cpu_ready)
-        );
+     ,.cpu_addr(cpu_addr[15:0])
+     ,.cpu_rd(cpu_rd)
+     ,.cpu_rdata(cpu_rdata)
+     ,.cpu_ready(cpu_ready)
+);
 
-        io_cluster io_cluster (
-             .clk(clk) ,.rst_n(rst_n)
+io_cluster io_cluster (
+     .clk(clk) ,.rst_n(rst_n)
 
-            ,.cmd_vld(cmd_vld)
-            ,.cmd_pin(cmd_pin)
-            ,.cmd_value(cmd_value)
-            ,.cmd_time(cmd_time)
-            ,.cmd_catch_change(cmd_catch_change)
-            ,.cmd_catch_time(cmd_catch_time)
-            ,.cmd_tri_now(cmd_tri_now)
-            ,.cmd_tri_future(cmd_tri_future)
-            ,.cmd_force_now(cmd_force_now)
-            ,.cmd_force_future(cmd_force_future)
+    ,.cmd_vld(cmd_vld)
+    ,.cmd_pin(cmd_pin)
+    ,.cmd_value(cmd_value)
+    ,.cmd_time(cmd_time)
+    ,.cmd_catch_change(cmd_catch_change)
+    ,.cmd_catch_time(cmd_catch_time)
+    ,.cmd_tri_now(cmd_tri_now)
+    ,.cmd_tri_future(cmd_tri_future)
+    ,.cmd_force_now(cmd_force_now)
+    ,.cmd_force_future(cmd_force_future)
 
-            ,.enable_in_neg(enable_in_neg)
-            ,.enable_in_pos(enable_in_pos)
-            ,.enable_in_threads(enable_in_threads)
-            ,.global_time(global_time[9:0])
-            ,.io_event_vld(io_event_vld)
-            ,.io_events(io_events[15:0])
-            ,.io_event_read(io_events_pulse || ctrl_event_to_rgf || read_pins)
-            ,.io_events_count(io_events_count)
-            ,.pin_in(pin_in[11:0])
-            ,.pin_out(pin_out[11:0])
-            ,.pin_sampled(pin_sampled)
-            ,.tri_out(tri_out)
-            ,.bunched_ios(bunched_ios)
-            ,.bus_value(bus_value)
+    ,.enable_in_neg(enable_in_neg)
+    ,.enable_in_pos(enable_in_pos)
+    ,.enable_in_threads(enable_in_threads)
+    ,.global_time(global_time[9:0])
+    ,.io_event_vld(io_event_vld)
+    ,.io_events(io_events[15:0])
+    ,.io_event_read(io_events_pulse || ctrl_event_to_rgf)
+    ,.io_events_count(io_events_count)
+    ,.pin_in(pin_in[11:0])
+    ,.pin_out(pin_out[11:0])
+    ,.pin_sampled(pin_sampled)
+    ,.tri_out(tri_out)
+    ,.bunched_ios(bunched_ios)
+    ,.bus_value(bus_value)
 
-            ,.pin_event(pin_event)
-            ,.pin_event_timing(pin_event_timing)
-            ,.pin_event_vld(pin_event_vld)
-        );
+    ,.pin_event(pin_event)
+    ,.pin_event_timing(pin_event_timing)
+    ,.pin_event_vld(pin_event_vld)
+
+);
 
 
-        wire [63:0]  sign_version = 64'hb4d4c94ade151126 ;
-        endmodule
-        // FROMFILE b4d4c 94ade :: /Users/iliagreenblat/projects/fplp/verila/src/fplp_cluster.v
+wire [63:0]  sign_version = 64'hb4d4c94ade151126 ;
+endmodule
+// FROMFILE b4d4c 94ade :: /Users/iliagreenblat/projects/fplp/verila/src/fplp_cluster.v
 
 

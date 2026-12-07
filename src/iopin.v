@@ -25,10 +25,6 @@ module iopin (input clk, input rst_n
 );
 
 wire catch_event;
-wire pin_event;
-
-
-
 
 
 
@@ -39,7 +35,23 @@ always @(posedge clk) begin
 end
 wire pos_event =  (!was_sampled && pin_sampled) && enable_in_pos;
 wire neg_event =  (was_sampled && !pin_sampled) && enable_in_neg;
-assign pin_event = pos_event || neg_event;
+wire raw_pin_event = pos_event || neg_event;
+
+
+reg [2:0] change_armed;
+always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+        change_armed <= 0;
+    end else begin
+        if (cmd_catch_change && cmd_vld) begin
+            change_armed <= change_armed + 1;
+        end else if (raw_pin_event && (change_armed>1)) begin
+            change_armed <= change_armed - 1;
+        end
+    end 
+end
+wire pin_event = raw_pin_event && ((change_armed>1)||(change_armed==0));
+
 
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -57,39 +69,27 @@ end
 reg catch_in_time; reg [9:0] catch_time;
 assign catch_event = catch_in_time && (catch_time == global_time);
 reg [9:0] catch_delay;
-reg catch_repeat;
-wire cmd_repeat = 0; //for now
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         catch_in_time <= 0;
         catch_time <= 0;
         catch_delay <= 0;
-        catch_repeat <= 0;
     end else begin
         if (cmd_vld && cmd_catch_time) begin
             catch_in_time <= 1;
             catch_time <= cmd_time;
-            catch_repeat <= 0;
-        end else if  (cmd_vld && cmd_catch_time && cmd_repeat) begin
+        end else if  (cmd_vld && cmd_catch_time) begin
             catch_in_time <= 1;
             catch_time <= cmd_time;
-            catch_repeat <= 1;
             catch_delay <= cmd_time;
         end else if (catch_event) begin
-            if (catch_repeat) begin
-                catch_in_time <= 1;
-                catch_time <= catch_delay;
-            end else begin 
-                catch_in_time <= 0;
-            end
+            catch_in_time <= 0;
         end
     end
 end
 
 reg [9:0] backup_time;
 reg backup_value ;
-reg backup_catch_change ;
-reg backup_catch_time ;
 reg backup_tri_now ;
 reg backup_tri_future ;
 reg backup_force_now ;
@@ -101,6 +101,7 @@ reg future_value;
 reg future_tri;
 reg [9:0] future_time;
 
+
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         pin_out <= 0;
@@ -111,8 +112,6 @@ always @(posedge clk or negedge rst_n) begin
         future_time <= 0;
         backup_command_armed <= 0;
         backup_value <= 0;
-        backup_catch_change <= 0;
-        backup_catch_time <= 0;
         backup_tri_now <= 0;
         backup_tri_future <= 0;
         backup_force_now <= 0;
@@ -123,7 +122,7 @@ always @(posedge clk or negedge rst_n) begin
             pin_out <= cmd_value;
             tri_out <= 0;
         end if (cmd_vld && cmd_tri_now) begin
-            tri_out <= 0;
+            tri_out <= 1;
         end else if (cmd_vld && cmd_force_future && !armed) begin
             future_value <= cmd_value;
             future_tri <= 0;
@@ -137,8 +136,6 @@ always @(posedge clk or negedge rst_n) begin
         end else if (cmd_vld && armed) begin
             backup_command_armed <= 1;
             backup_value <= cmd_value;
-            backup_catch_change <= cmd_catch_change;
-            backup_catch_time <= cmd_catch_time;
             backup_tri_now <= cmd_tri_now;
             backup_tri_future <= cmd_tri_future;
             backup_force_now <= cmd_force_now;

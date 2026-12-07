@@ -26,6 +26,13 @@ module doorbells #(parameter THREADS=16) ( input clk, input rst_n
 
     ,input [3:0] ext_event
     ,input ext_event_vld
+
+    ,input yield_code
+    ,input [7:0] yield_pc
+    ,input [3:0] yield_thread
+
+    ,input [3:0] fifo0_notempty
+    ,input [3:0] fifo1_notempty
 );
 
 
@@ -78,7 +85,9 @@ always @(posedge clk or negedge rst_n) begin
     end else begin
         if (prog_vld) begin
             pcs[prog_thread] <= prog_pc;
-        end 
+        end  else if (yield_code) begin
+            pcs[yield_thread] <= yield_pc;
+        end
         if (pin_event_vld) begin
             timings[pin_event] <= pin_event_timing;
             readies[pin_event]   <= 1;
@@ -91,8 +100,15 @@ always @(posedge clk or negedge rst_n) begin
         end
         if (ext_event_vld) begin
             timings[ext_event] <= global_time;
-//            pcs[ext_event] <= 0; 
             readies[ext_event]   <= 1;
+        end
+        if (fifo0_notempty != 0) begin
+            timings[fifo0_notempty] <= global_time;
+            readies[fifo0_notempty]   <= 1;
+        end
+        if (fifo1_notempty != 0) begin
+            timings[fifo1_notempty] <= global_time;
+            readies[fifo1_notempty]   <= 1;
         end
 
         for (ii=0;ii<THREADS;ii=ii+1) begin

@@ -4,16 +4,19 @@ module variables (input clk, input rst_n
     ,input [8:0] addr
     ,input [15:0] wdata
     ,input mwrite
+    ,input load_code
 
     ,output [15:0] rdata
 );
 
 localparam WIDE = 128;
 reg [WIDE-1:0] mem;
+wire access = mwrite || load_code;
 
 wire [5:0] wrdpart = addr[8:3];
 wire [2:0] widpart = addr[2:0];
 wire [4:0] varwid = 
+    !access ? 0 :
     (widpart==0) ? 1 :
     (widpart==1) ? 2 :
     (widpart==2) ? 4 :
@@ -50,15 +53,37 @@ assign rdata = (widpart==0) ? {15'b0,shifted0[wrdpart]} :
 
 
 // wire panic0 = (widpart==0) && (wrdpart>=WIDE);
-wire panic1 = (widpart==1) && ((1+2*wrdpart)>=WIDE);
-wire panic2 = (widpart==2) && ((3+4*wrdpart)>=WIDE);
-wire panic3 = (widpart==3) && ((7+8*wrdpart)>=WIDE);
-wire panic4 = (widpart>3)  && ((15+16*wrdpart)>=WIDE);
+wire panic1 = access && (widpart==1) && ((1+2*wrdpart)>=WIDE);
+wire panic2 = access && (widpart==2) && ((3+4*wrdpart)>=WIDE);
+wire panic3 = access && (widpart==3) && ((7+8*wrdpart)>=WIDE);
+wire panic4 = access && (widpart>3)  && ((15+16*wrdpart)>=WIDE);
+
+wire [31:0] dbg32 = mem[31:0];
+wire [31:0] dbg0 = mem[0];
+wire [8:0] dbg_limith = 
+    !access ? 0 :
+    ( widpart == 0) ? wrdpart :
+    ( widpart == 1) ? (2*wrdpart+1) :
+    ( widpart == 2) ? (4*wrdpart+3) :
+    ( widpart == 3) ? (8*wrdpart+7) :
+    ( widpart == 4) ? (16*wrdpart+15) :
+    0;
+
+
+wire [8:0] dbg_limitl = 
+    !access ? 0 :
+    ( widpart == 0) ? wrdpart :
+    ( widpart == 1) ? (2*wrdpart) :
+    ( widpart == 2) ? (4*wrdpart) :
+    ( widpart == 3) ? (8*wrdpart) :
+    ( widpart == 4) ? (16*wrdpart) :
+    0;
+
 
 always @(posedge clk) begin
     if (mwrite) begin
         if (widpart == 0) begin
-            mem[{1'b0,wrdpart}] <= wdata[0];
+            mem[wrdpart] <= wdata[0];
         end else if (widpart==1) begin
             mem[wrdpart*2] <= wdata[0];
             mem[wrdpart*2+1] <= wdata[1];
@@ -68,7 +93,7 @@ always @(posedge clk) begin
             mem[wrdpart*4+2] <= wdata[2];
             mem[wrdpart*4+3] <= wdata[3];
         end else if (widpart==3) begin
-            mem[wrdpart*8] <= wdata[0];
+            mem[wrdpart*8]   <= wdata[0];
             mem[wrdpart*8+1] <= wdata[1];
             mem[wrdpart*8+2] <= wdata[2];
             mem[wrdpart*8+3] <= wdata[3];

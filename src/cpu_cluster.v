@@ -47,7 +47,10 @@ module cpu_cluster (input clk, input rst_n
     ,input ext_event_vld
 
     ,output read_pins
-    ,input [15:0] io_events
+    ,input [11:0] pin_sampled
+
+    ,input [3:0] fifo0_notempty
+    ,input [3:0] fifo1_notempty
 );
 
 
@@ -64,6 +67,8 @@ wire [11:0] next_pc;
 wire  next_ready;
 wire [3:0] next_thread;
 wire [9:0] next_timing;
+wire yield_code;
+wire [3:0] thread_run;
 
 doorbells doorbells (
      .clk(clk) ,.rst_n(rst_n) ,.softreset(softreset) ,.global_time(global_time)
@@ -89,6 +94,13 @@ doorbells doorbells (
     ,.next_pc(next_pc)
     ,.next_thread(next_thread)
     ,.next_timing(next_timing)
+
+    ,.yield_code(yield_code)
+    ,.yield_pc(cpu_rdata)
+    ,.yield_thread(thread_run)
+
+    ,.fifo0_notempty(fifo0_notempty)
+    ,.fifo1_notempty(fifo1_notempty)
 );
 
 
@@ -121,19 +133,7 @@ always @(posedge clk or negedge rst_n) begin
     end
 end
 
-// wire [15:0] cpu_addr_a;
-// assign cpu_addr = cpu_addr_a>>3;
-// reg [1:0] was_cpu_addr;
-// always @(posedge clk or negedge rst_n) begin
-//     if (!rst_n) was_cpu_addr <= 0;
-//     else if (cpu_rd) was_cpu_addr <= cpu_addr_a[2:1];
-// end
-// wire [7:0] cpu_rdata8 = 
-//     (was_cpu_addr == 0) ? cpu_rdata[7:0] :
-//     (was_cpu_addr == 1) ? cpu_rdata[15:8] :
-//     (was_cpu_addr == 2) ? cpu_rdata[23:16] :
-//     (was_cpu_addr == 3) ? cpu_rdata[31:24] :
- //    8'hx;
+wire [11:0] pins_now = (cmd_pin>11) ? pin_sampled : pin_sampled[cmd_pin];
 
 fplp_cpu  cpu_top (
      .clk(clk) ,.rst_n(rst_n) ,.stall(stall) ,.cpu_ready(cpu_ready)
@@ -177,8 +177,10 @@ fplp_cpu  cpu_top (
     ,.cpu_event_vld(cpu_event_vld)
 
     ,.read_pins(read_pins)
-    ,.io_events(io_events)
+    ,.pins_now(pins_now)
 
+    ,.yield_code(yield_code)
+    ,.thread_run(thread_run)
 );
 
 

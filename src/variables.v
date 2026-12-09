@@ -59,10 +59,10 @@ wire panic3 = access && (widpart==3) && ((7+8*wrdpart)>=WIDE);
 wire panic4 = access && (widpart>3)  && ((15+16*wrdpart)>=WIDE);
 
 wire [31:0] dbg32 = mem[31:0];
-wire [31:0] dbg0 = mem[0];
+wire  dbg0 = mem[0];
 wire [8:0] dbg_limith = 
     !access ? 0 :
-    ( widpart == 0) ? wrdpart :
+    ( widpart == 0) ? {3'b0,wrdpart} :
     ( widpart == 1) ? (2*wrdpart+1) :
     ( widpart == 2) ? (4*wrdpart+3) :
     ( widpart == 3) ? (8*wrdpart+7) :
@@ -72,7 +72,7 @@ wire [8:0] dbg_limith =
 
 wire [8:0] dbg_limitl = 
     !access ? 0 :
-    ( widpart == 0) ? wrdpart :
+    ( widpart == 0) ? {3'b0,wrdpart} :
     ( widpart == 1) ? (2*wrdpart) :
     ( widpart == 2) ? (4*wrdpart) :
     ( widpart == 3) ? (8*wrdpart) :
@@ -83,7 +83,7 @@ wire [8:0] dbg_limitl =
 always @(posedge clk) begin
     if (mwrite) begin
         if (widpart == 0) begin
-            mem[wrdpart] <= wdata[0];
+            mem[{1'b0,wrdpart}] <= wdata[0];
         end else if (widpart==1) begin
             mem[wrdpart*2] <= wdata[0];
             mem[wrdpart*2+1] <= wdata[1];

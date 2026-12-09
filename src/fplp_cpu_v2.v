@@ -89,7 +89,7 @@ wire go = ex && !apb_stall && !stall && fetch_valid;          // instruction in 
 // ---------------------------------------------------------------------------
 wire not_opcode;
 wire nop_code, yield_nopc_code,load_code, store_code, stori_code;
-wire return_code, loadi_code, loadi8_code, loadi16_code, addi_code;
+wire loadi_code, loadi8_code, loadi16_code, addi_code;
 wire add_code, sub_code, and_code, or_code, land_code, lor_code, select_code;
 wire xor_code, neg_code, not_code, shiftl_code, shiftr_code,mask_code;
 wire global_time_code, thread_timing_code, exchange_code, sleep_code;
@@ -237,7 +237,7 @@ wire third_push = running && (state==S_THIRD) && !stall && fetch_valid;
 wire apb_rd_done = (apbst==4) && pready;
 wire apb_push   = running && (state==S_APBRD) && apb_rd_done;
 
-wire [15:0] condition_result = 
+wire condition_result = 
     (cond_field == 0) ? (opstack0 == opstack1) :
     (cond_field == 1) ? (opstack0 != opstack1) :
     (cond_field == 2) ? (opstack0 > opstack1) :
@@ -257,13 +257,13 @@ wire [15:0] reverse_opstack0 = {
 
 wire [15:0] next_opstack0 =
     third_push         ? {fetch_rdata,popcodb} :
-    pc_code            ? (pc+1) :
+    pc_code            ? ({7'b0,pc}+1) :
     apb_push           ? prdata[15:0] :
     add_code           ? (opstack0 + opstack1) :
     sub_code           ? (opstack1 - opstack0) :
     and_code           ? (opstack0 & opstack1) :
     land_code          ? {15'd0,(opstack0 != 0) && (opstack1 != 0)} :
-    condition_code      ? condition_result :
+    condition_code      ? {15'b0,condition_result} :
     or_code            ? (opstack0 | opstack1) :
     lor_code           ? {15'd0,(opstack0 != 0) || (opstack1 != 0)} :
     xor_code           ? (opstack0 ^ opstack1) :
@@ -281,7 +281,7 @@ wire [15:0] next_opstack0 =
     shiftr_code        ? (opstack0 >> indx_field[3:0]) :
     mask_code          ? (opstack0 & ((16'd1<<indx_field[3:0])-16'd1)) :
     reverse_code       ? reverse_opstack0 :
-    read_pins_code     ? pins_now :
+    read_pins_code     ? {4'b0,pins_now} :
     16'd0;
 
 assign push_value = next_opstack0;
@@ -342,11 +342,11 @@ wire [8:0] pc_p3 = pc + 9'd3;
 wire [8:0] skip_target = pc_p1 + {7'd0,skip_field};
 
 // instructions that make the byte already in fetch_rdata useless as next opcode
-wire redirect = jump_taken || return_code || skip_taken
+wire redirect = jump_taken || skip_taken
     || (second_flag && !loadi16_code && !yield_code && !yield_nopc_code && !apbrd_code);
 
 wire [8:0] redirect_pc =
-    jump_stack_code ? opstack0 :
+    jump_stack_code ? opstack0[8:0] :
     jump_taken ? full_addr_field :
     skip_taken                ? skip_target :
                                 pc_p2;            // end of 2-byte instruction
@@ -588,7 +588,7 @@ always @(posedge clk or negedge rst_n) begin
         end
     end
 end
-wire [3:0] nop = (nop_code) ? imm_field : 0;
+wire [2:0] nop = (nop_code) ? imm_field : 0;
 wire [63:0]  sign_version = 64'he74ac371a8151126 ;
 endmodule
 // FROMFILE e74ac 371a8 :: /Users/iliagreenblat/projects/fplp/verila/src/fplp_cpu_v2.v

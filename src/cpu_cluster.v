@@ -133,7 +133,7 @@ always @(posedge clk or negedge rst_n) begin
     end
 end
 
-wire [11:0] pins_now = (cmd_pin>11) ? pin_sampled : pin_sampled[cmd_pin];
+wire [11:0] pins_now = (cmd_pin>11) ? pin_sampled : {11'b0,pin_sampled[cmd_pin]};
 
 fplp_cpu  cpu_top (
      .clk(clk) ,.rst_n(rst_n) ,.stall(stall) ,.cpu_ready(cpu_ready)

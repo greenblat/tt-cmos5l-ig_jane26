@@ -86,7 +86,7 @@ always @(posedge clk or negedge rst_n) begin
         if (prog_vld) begin
             pcs[prog_thread] <= prog_pc;
         end  else if (yield_code) begin
-            pcs[yield_thread] <= yield_pc;
+            pcs[yield_thread] <= {4'b0,yield_pc};
         end
         if (pin_event_vld) begin
             timings[pin_event] <= pin_event_timing;

@@ -46,7 +46,8 @@ always @(posedge clk or negedge rst_n0) begin
         rstcnt <= rstcnt+(rstcnt!=15);
     end
 end
-wire rst_n = rstcnt==15;
+reg rst_n;
+always @(posedge clk)  rst_n <= rstcnt==15;
         
 
 

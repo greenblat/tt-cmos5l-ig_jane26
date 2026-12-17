@@ -48,7 +48,7 @@ module fplp_cpu (input clk, input rst_n
 
     ,output yield_code
     ,output reg [3:0]  thread_run
-
+    ,output [7:0] fetch_rdata
 );
 
 localparam S_IDLE   = 3'd0;   // not running
@@ -197,7 +197,7 @@ reg [7:0] saved_rdata;
 reg saved_rdata_valid;
 wire response_valid = fetch_pending && cpu_ready;
 assign fetch_valid = saved_rdata_valid || response_valid;
-wire [7:0] fetch_rdata = saved_rdata_valid ? saved_rdata : cpu_rdata;
+assign fetch_rdata = saved_rdata_valid ? saved_rdata : cpu_rdata;
 wire consume_fetch = running && !stall && (waiting==0) && fetch_valid &&
     ((state==S_FETCH1)||(state==S_THIRD)||((state==S_EXEC)&&!apb_stall));
 always @(posedge clk or negedge rst_n) begin

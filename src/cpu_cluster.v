@@ -49,8 +49,8 @@ module cpu_cluster (input clk, input rst_n
     ,output read_pins
     ,input [11:0] pin_sampled
 
-    ,input [3:0] fifo0_notempty
-    ,input [3:0] fifo1_notempty
+    ,input [4:0] fifo0_notempty
+    ,input [4:0] fifo1_notempty
 );
 
 
@@ -69,6 +69,7 @@ wire [3:0] next_thread;
 wire [9:0] next_timing;
 wire yield_code;
 wire [3:0] thread_run;
+wire [7:0] fetch_rdata;
 
 doorbells doorbells (
      .clk(clk) ,.rst_n(rst_n) ,.softreset(softreset) ,.global_time(global_time)
@@ -96,7 +97,7 @@ doorbells doorbells (
     ,.next_timing(next_timing)
 
     ,.yield_code(yield_code)
-    ,.yield_pc(cpu_rdata)
+    ,.yield_pc(fetch_rdata)
     ,.yield_thread(thread_run)
 
     ,.fifo0_notempty(fifo0_notempty)
@@ -134,7 +135,6 @@ always @(posedge clk or negedge rst_n) begin
 end
 
 wire [11:0] pins_now = (cmd_pin>11) ? pin_sampled : {11'b0,pin_sampled[cmd_pin]};
-
 fplp_cpu  cpu_top (
      .clk(clk) ,.rst_n(rst_n) ,.stall(stall) ,.cpu_ready(cpu_ready)
     ,.running(running)
@@ -181,6 +181,7 @@ fplp_cpu  cpu_top (
 
     ,.yield_code(yield_code)
     ,.thread_run(thread_run)
+    ,.fetch_rdata(fetch_rdata)
 );
 
 

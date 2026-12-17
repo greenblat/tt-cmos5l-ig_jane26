@@ -57,12 +57,12 @@ always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         event_data <= 0;
         event_vld  <= 0;
-    end  else if (clear_event) begin
-        event_data <= 0;
-        event_vld  <= 0;
     end else if (pin_event || catch_event) begin
         event_data <= pin_event ? {global_time,pos_event,1'b0} : catch_event ? {global_time,was_sampled,1'b1} : 0;
         event_vld  <= 1;
+    end  else if (clear_event) begin
+        event_data <= 0;
+        event_vld  <= 0;
     end
 end
 
@@ -121,7 +121,7 @@ always @(posedge clk or negedge rst_n) begin
         if (cmd_vld && cmd_force_now) begin
             pin_out <= cmd_value;
             tri_out <= 0;
-        end if (cmd_vld && cmd_tri_now) begin
+        end else if (cmd_vld && cmd_tri_now) begin
             tri_out <= 1;
         end else if (cmd_vld && cmd_force_future && !armed) begin
             future_value <= cmd_value;

@@ -141,8 +141,8 @@ wire [7:0] fifo1out;
 wire fifo1out_pulse;
 
 wire [3:0] map0fifo,map1fifo;
-wire [3:0] fifo0_notempty = (fifo0count==0) ? 0 : map0fifo;
-wire [3:0] fifo1_notempty = (fifo1count==0) ? 0 : map1fifo;
+wire [4:0] fifo0_notempty = (fifo0count==0) ? 0 : {1'b1,map0fifo};
+wire [4:0] fifo1_notempty = (fifo1count==0) ? 0 : {1'b1,map1fifo};
 
 
 wire fifo0_empty,fifo1_empty;

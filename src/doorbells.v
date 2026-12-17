@@ -31,8 +31,8 @@ module doorbells #(parameter THREADS=16) ( input clk, input rst_n
     ,input [7:0] yield_pc
     ,input [3:0] yield_thread
 
-    ,input [3:0] fifo0_notempty
-    ,input [3:0] fifo1_notempty
+    ,input [4:0] fifo0_notempty
+    ,input [4:0] fifo1_notempty
 );
 
 
@@ -75,14 +75,16 @@ assign next_timing = timings[next_thread];
 
 
 integer ii;
-
+reg was_next_taken;
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         timings <= 0;
         pcs     <= 0;
         readies   <= 0;
         futures   <= 0;
+        was_next_taken <= 0;
     end else begin
+        was_next_taken <= next_taken;
         if (prog_vld) begin
             pcs[prog_thread] <= prog_pc;
         end  else if (yield_code) begin
@@ -103,12 +105,12 @@ always @(posedge clk or negedge rst_n) begin
             readies[ext_event]   <= 1;
         end
         if (fifo0_notempty != 0) begin
-            timings[fifo0_notempty] <= global_time;
-            readies[fifo0_notempty]   <= 1;
+            timings[fifo0_notempty[3:0]] <= global_time;
+            readies[fifo0_notempty[3:0]]   <= 1;
         end
         if (fifo1_notempty != 0) begin
-            timings[fifo1_notempty] <= global_time;
-            readies[fifo1_notempty]   <= 1;
+            timings[fifo1_notempty[3:0]] <= global_time;
+            readies[fifo1_notempty[3:0]]   <= 1;
         end
 
         for (ii=0;ii<THREADS;ii=ii+1) begin
@@ -118,7 +120,7 @@ always @(posedge clk or negedge rst_n) begin
             end
         end
 
-        if (next_taken && next_ready) begin
+        if (next_taken && next_ready && !was_next_taken) begin
             readies[next_thread] <= 0;
         end
     end

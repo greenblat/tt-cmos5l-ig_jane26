@@ -1,0 +1,116 @@
+# UART rx and tx
+# host fills param0 register with baudrate (number of clocks in one bit)
+# writes map0 register 
+# activates thread 0 by 
+# pin 6 is tx
+# pin 7 is rx
+
+# apbm shows host apb activity
+# apbm write control 1
+# apbm write enable_in_pos 1      ; option to fire thread 0
+# apbm write enable_in_neg 0x80   ; pin 7 enable incoming negedges.
+# apbm write enable_in_threads 0xff ; enable 8 lower threads;
+# apbm write param0  100          ; fill baudrate
+# apbm write map0fifo 1           ; enable firing thread 0 through ext_event register
+# apbm write ext_event 0          ; fire thread 0
+
+
+
+var baudrate 16
+var state 4
+var shiftres 8
+var TxByte 8
+var keep0 16
+var cnt 4
+var ii 4
+var TxBit 1
+var cntrx 4
+var RxByte 8
+
+# TX setup from Host
+# pin 6 is TX
+thread 0
+    apbrd param0 baudrate 
+    force1 6 
+    io_catch 7
+    io_catch 7
+    yield_nopc
+
+# send Byte
+thread 1
+    apbrd fifo0out TxByte
+    force1 6 
+    force0 6 baudrate
+    arm_self baudrate
+    cnt = 8
+    yield 
+Loop :
+    nop 1
+    TxBit = (TxByte & 1) 
+    nop 2
+    if (TxBit==0) {
+        force0 6 baudrate
+    }  else {
+        force1 6 baudrate
+    } 
+    nop 3
+    TxByte = TxByte >> 1
+    nop 4
+    cnt = cnt-1
+    if (cnt==0) {
+        arm_self baudrate
+        force1 6 baudrate
+        yield Check
+
+    }  else {
+        arm_self baudrate
+        yield Loop
+    }
+Check :
+    apbrd fifo0count 
+    if (>0) {
+        arm_self baudrate
+    }
+    force1 6  baudrate
+    yield thread1
+
+
+thread 7
+    nop 7
+    cntrx = 8
+    RxByte = 0
+    arm_self baudrate>>1
+    yield PC
+    read_pins 7
+    arm_self baudrate
+    yield PC
+RxLoop :
+#    RxByte = RxByte >> 1
+#    read_pins 7
+#    << 7
+#     = RxByte 
+#     |
+#    RxByte = 
+    = RxByte << 1
+    read_pins 7
+    | 
+    RxByte = 
+
+    cntrx = cntrx-1
+    if (cntrx>0) {
+        arm_self baudrate
+        yield RxLoop
+    } else {        
+        = RxByte
+        reverse
+        >> 8
+        apbwr fifo1 
+        io_catch 7
+        yield thread7
+    }
+
+
+
+
+
+
